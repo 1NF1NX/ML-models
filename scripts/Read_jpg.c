@@ -23,6 +23,26 @@ typedef struct{
       Component components[4];
 } FrameInfo;
 
+#define MAX_HTABLES 4
+
+typedef struct {
+       bool defined;
+
+       unsigned char code_counts[16];
+       unsigned char symbols[256]; 
+     
+       uint16_t codes[256];
+       unsigned char code_lengths[256];
+
+       int symbol_count;
+} HuffmanTable;
+
+typedef struct{
+        HuffmanTable dc[MAX_HTABLES];
+        HuffmanTable ac[MAX_HTABLES];
+} HuffmanTables;
+
+
 bool read_sof0(FILE *fp,int length,FrameInfo *frame)
 {
       if(length < 8)
@@ -136,6 +156,17 @@ bool read_dqt (FILE *fp, int length, QuantTables *qt) {
     return true;
 }
 
+bool skip_bytes(FILE *fp, int count)
+{
+    for (int i = 0; i < count; i++)
+    {
+        if (fgetc(fp) == EOF)
+            return false;
+    }
+
+    return true;
+}
+
 #define LENGTH(fp) do{ \
 unsigned char b1; \
 unsigned char b2; \
@@ -145,7 +176,135 @@ length=(b1<<8)|b2; \
 printf("length = %d\n",length); \
 }while(0)
 
-bool read_marker(FILE *fp, QuantTables *qt,FrameInfo *frame){
+bool build_huffman_codes(HuffmanTable *ht)
+{
+   uint32_t code = 0;
+   int index = 0;
+
+   for (int length =1; length <=16; length++)
+   {
+       int count = ht ->code_counts[length - 1];
+
+       //Check whether the codes fit within the length 
+        if(code + count > (1U << length))
+        {
+            printf("Invalid Huffman code lengths!\n");
+            return false;
+         }
+       //Generating codes of the current length
+        for (int i = 0; i< count; i++)
+        {
+            ht->codes[index] = (uint16_t)code;
+            
+            ht->code_lengths[index] = length;
+            
+            code++;
+            index++;
+         }
+        //Preparing the starting code for the next length 
+        code <<= 1;
+      }
+      if(index != ht->symbol_count)
+         return false;
+
+      printf("Canonical Huffman codes generated successfully!\n");
+
+      return true;
+}
+
+bool read_dht(FILE *fp, int length, HuffmanTables *ht)
+{ 
+   int remaining = length - 2;
+
+   while (remaining > 0)
+   {
+     unsigned char info ;
+     
+     if (remaining < 17)
+         return false;
+     
+     if(fread(&info, 1, 1, fp) != 1)
+        return false;
+     remaining--;
+
+     int table_class = info >> 4;
+     int table_id = info & 0x0F;
+
+     if (table_class > 1 || table_id >= MAX_HTABLES)
+     {
+         printf("Invalid Huffman table information!\n");
+         return false;
+      }
+      HuffmanTable *table;
+
+     if(table_class == 0)
+        table = &ht -> dc[table_id];
+     else
+        table = &ht -> ac[table_id];
+
+     int total_symbols = 0;
+
+     //Reading the 16 code counts 
+     for (int i=0;i<16; i++)
+     {
+         if(fread(&table->code_counts[i], 1, 1, fp) != 1)
+            return false;
+
+         total_symbols += table->code_counts[i];
+      }
+      remaining -=16;
+
+      if (total_symbols > 256 || total_symbols > remaining )
+      {
+         printf("Invalid Huffman table length !\n");
+         return false;
+       }
+
+      //Reading the symbols 
+       if(fread(table->symbols , 1, total_symbols, fp)
+           !=(size_t)total_symbols)
+       {
+           return false;
+        }
+        remaining -= total_symbols;
+    
+        table->symbol_count = total_symbols;
+        
+       //Generate canonical Huffman codes 
+       if(!build_huffman_codes(table))
+          return false;
+
+       table->defined = true;
+
+       printf("\nHuffman Table Information\n");
+
+       printf("Table Class: %s\n",
+               table_class == 0 ? "DC" : "AC");
+
+       printf("Table ID : %d\n",table_id);
+
+       printf("Total Symbols: %d\n", total_symbols);
+
+       printf("\nGenerated Huffman Codes:\n");
+
+       for(int i = 0 ;i < total_symbols; i++)
+       {
+          printf("Symbol : %u | Code:",
+                 table->symbols[i]);
+
+          for(int bit = table->code_lengths[i] - 1;
+              bit >= 0; bit--)
+          {
+           printf("%u",
+                   (table->codes[i] >> bit) & 1U);
+           }
+           printf(" | Length: %u\n",
+                  table->code_lengths[i]);
+         }
+      }
+     return true;
+} 
+bool read_marker(FILE *fp, QuantTables *qt,FrameInfo *frame,HuffmanTables *ht){
 	unsigned char byte;
 	
 	fread(&byte, 1, 1, fp);
@@ -162,11 +321,18 @@ bool read_marker(FILE *fp, QuantTables *qt,FrameInfo *frame){
        		case 0xE0:
        			printf("APPO (JFIF)\n");
        			LENGTH(fp);
+
+                        if(length < 2 || !skip_bytes(fp, length - 2))
+                           return false;
+
        			break;
         
        		case 0xE1:
        			printf("APP1 (EXIF)\n");
 			LENGTH(fp);
+
+                        if(length < 2 || !skip_bytes(fp, length - 2))
+                           return false;
        			break;
        			
       	 	case 0xDB:
@@ -193,6 +359,15 @@ bool read_marker(FILE *fp, QuantTables *qt,FrameInfo *frame){
       	 	case 0xC4:
        			printf("DHT (Define Huffman Table)\n");
 			LENGTH(fp);
+     
+                        if(!read_dht(fp, length, ht))
+                        {
+                          printf("DHT reading failed!\n");
+                          return false;
+                        }
+
+                        printf("DHT tables read successsfully!\n");
+
        			break;
        			
        		case 0xDA:
@@ -209,12 +384,13 @@ bool read_marker(FILE *fp, QuantTables *qt,FrameInfo *frame){
 int main(){
         QuantTables qt = {0};
         FrameInfo frame ={0};
+        HuffmanTables ht ={0};
 	bool t = false;
         FILE *fp;
         unsigned char buffer;
         size_t bytesRead;
 	bool end = false;
-        fp = fopen("jpeg_parser_test.jpg","rb");
+        fp = fopen("/home/piyasi-bera/Downloads/jpeg_parser_test(1).jpg","rb");
         if (fp == NULL){
                 printf("Unable to open file.\n");
                 return 1;
@@ -224,7 +400,7 @@ int main(){
 		printf("%X", buffer);
 		if(buffer == 0xFF){
 			printf("\nmarker found\n");
-			end = read_marker(fp,&qt,&frame);
+			end = read_marker(fp,&qt,&frame, &ht);
 			if(end == true) {
 				break;
 			}
@@ -237,6 +413,21 @@ int main(){
 			printf("Table %d is not defined.\n", i);
 		}
 	}
+
+       printf("\nHuffman Table Storage Status\n");
+
+       for (int i = 0; i< MAX_HTABLES; i++)
+       { 
+         if(ht.dc[i].defined)
+            printf("DC Huffman Table %d is stored.\n",i);
+         else
+            printf("DC Huffman Table %d is not defined.\n",i);
+
+        if(ht.ac[i].defined)
+             printf("AC Huffman Table %d is stored.\n",i);
+        else
+           printf("AC Huffman Table %d is not defined.\n", i);
+       }
         fclose(fp);
         printf("Image read successfully.\n");
         return 0;
