@@ -24,13 +24,13 @@ public:
 };
 
 int main() {
-	double x1[] = {0.233,0.355,0.247,0.343,0.46, 0.74, 0.932};
-	double x2[] = {0.342,0.934,0.424,0.52,0.6,0.932,0.854};
-	double target[] = {0,1,0,0,0,1,1};
+	double x1[] = {0,1,0,1};
+	double x2[] = {0,0,1,1};
+	double target[] = {0,1,1,1};
 	Perceptron perc;
-	for(int epoch = 0; epoch < 500; epoch++){
+	for(int epoch = 0; epoch < 10000; epoch++){
 		int counter = 0;
-		for(int i = 0; i < 7; i++){
+		for(int i = 0; i < 4; i++){
 			int op = perc.pred(x1[i],x2[i]);
 			if(op!=target[i]) {
 				perc.train(x1[i],x2[i],target[i]);
@@ -40,7 +40,7 @@ int main() {
 
 			printf("Output  %d\n",op);
 		}
-		if(counter == 7)
+		if(counter == 4)
 			break;
 	}
 	return 0;
