@@ -376,7 +376,7 @@ bool read_marker(FILE *fp, QuantTables *qt,FrameInfo *frame,HuffmanTables *ht){
        			break;
        			
        		case 0xD9:
-       			printf("EOI (End Of Image)\n");
+       			printf("EOI (End Of Image) detected!\n");
 			return true;
 	}
 	return false;
@@ -385,27 +385,46 @@ int main(){
         QuantTables qt = {0};
         FrameInfo frame ={0};
         HuffmanTables ht ={0};
+        bool eoi_found = false;
 	bool t = false;
         FILE *fp;
         unsigned char buffer;
         size_t bytesRead;
 	bool end = false;
-        fp = fopen("/home/piyasi-bera/Downloads/jpeg_parser_test(1).jpg","rb");
+        fp = fopen("/home/ronnie/Pictures/676037.jpg","rb");
         if (fp == NULL){
                 printf("Unable to open file.\n");
                 return 1;
         }
         for (;;) {
-		fread(&buffer, 1, 1, fp);
-		printf("%X", buffer);
-		if(buffer == 0xFF){
-			printf("\nmarker found\n");
-			end = read_marker(fp,&qt,&frame, &ht);
-			if(end == true) {
-				break;
-			}
-		}
+    		if (fread(&buffer, 1, 1, fp) != 1) {
+        		printf("\nUnexpected end of file!\n");
+        		break;
+    		}
+
+    		printf("%X", buffer);
+
+    		if(buffer == 0xFF) {
+        		printf("\nmarker found\n");
+
+        		end = read_marker(fp, &qt, &frame, &ht);
+
+        		if(end == true) {
+            			eoi_found = true;
+            			break;
+        		}
+    		}
+}
+	
+	// EOI Valiadation
+	if(eoi_found) {
+    		printf("\nJPEG Image ended successfully.\n");
 	}
+	else {
+	    printf("\nError: EOI marker not found!\n");
+	}
+	
+	// Quantization Table checks
 	for (int i = 0; i < MAX_QTABLES; i++) {
 		if (qt.defined[i]) {
 			printf("Table %d is stored.\n", i);
@@ -429,6 +448,11 @@ int main(){
            printf("AC Huffman Table %d is not defined.\n", i);
        }
         fclose(fp);
-        printf("Image read successfully.\n");
+        if(eoi_found) {
+    		printf("Image read successfully.\n");
+	}
+	else {
+    		printf("Image reading incomplete.\n");
+	}
         return 0;
 }
