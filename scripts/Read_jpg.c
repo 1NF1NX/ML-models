@@ -37,10 +37,25 @@ typedef struct {
        int symbol_count;
 } HuffmanTable;
 
+typedef struct {
+    unsigned char component_id;
+    unsigned char table_selector;
+} ScanComponent;
+
+typedef struct {
+    unsigned char num_components;
+    ScanComponent components[4];
+
+    unsigned char spectral_start;
+    unsigned char spectral_end;
+    unsigned char successive_approx;
+} ScanInfo;
+
 typedef struct{
         HuffmanTable dc[MAX_HTABLES];
         HuffmanTable ac[MAX_HTABLES];
 } HuffmanTables;
+
 
 
 bool read_sof0(FILE *fp,int length,FrameInfo *frame)
@@ -292,8 +307,7 @@ bool read_dht(FILE *fp, int length, HuffmanTables *ht)
           printf("Symbol : %u | Code:",
                  table->symbols[i]);
 
-          for(int bit = table->code_lengths[i] - 1;
-              bit >= 0; bit--)
+          for(int bit = table->code_lengths[i] - 1;              bit >= 0; bit--)
           {
            printf("%u",
                    (table->codes[i] >> bit) & 1U);
@@ -303,8 +317,100 @@ bool read_dht(FILE *fp, int length, HuffmanTables *ht)
          }
       }
      return true;
-} 
-bool read_marker(FILE *fp, QuantTables *qt,FrameInfo *frame,HuffmanTables *ht){
+}
+
+bool read_sos(FILE *fp, int length,
+              FrameInfo *frame,
+              HuffmanTables *ht,
+              ScanInfo *scan)
+{
+    // Checking whether the SOS segment has a valid length
+    if (length < 6)
+        return false;
+
+    // Reading the number of components
+    if (fread(&scan->num_components, 1, 1, fp) != 1)
+        return false;
+
+    if (scan->num_components == 0 ||
+        scan->num_components > 4 ||
+        length != 6 + 2 * scan->num_components)
+        return false;
+
+    printf("\n========== SOS INFORMATION ==========\n");
+
+    printf("Number of components: %u\n",
+           scan->num_components);
+
+    // Reading information about each component
+    for (int i = 0; i < scan->num_components; i++)
+    {
+        ScanComponent *c = &scan->components[i];
+
+        if (fread(&c->component_id, 1, 1, fp) != 1 ||
+            fread(&c->table_selector, 1, 1, fp) != 1)
+            return false;
+
+        // Separating the DC and AC table numbers
+        int dc_id = c->table_selector >> 4;
+        int ac_id = c->table_selector & 0x0F;
+
+        printf("\nComponent ID: %u\n", c->component_id);
+        printf("DC Huffman Table: %d\n", dc_id);
+        printf("AC Huffman Table: %d\n", ac_id);
+
+        // Checking whether the required Huffman tables exist
+        if (dc_id >= MAX_HTABLES || ac_id >= MAX_HTABLES)
+            return false;
+
+        if (!ht->dc[dc_id].defined ||
+            !ht->ac[ac_id].defined)
+        {
+            printf("Required Huffman table is missing!\n");
+            return false;
+        }
+
+        // Checking whether this component exists in SOF0
+        bool found = false;
+
+        for (int j = 0; j < frame->num_components; j++)
+        {
+            if (frame->components[j].component_id == c->component_id)
+            {
+                found = true;
+                break;
+            }
+        }
+
+        if (!found)
+        {
+            printf("Unknown component ID!\n");
+            return false;
+        }
+    }
+
+    // Reading the final three SOS values
+    if (fread(&scan->spectral_start, 1, 1, fp) != 1 ||
+        fread(&scan->spectral_end, 1, 1, fp) != 1 ||
+        fread(&scan->successive_approx, 1, 1, fp) != 1)
+        return false;
+
+    printf("\nSpectral Start: %u\n", scan->spectral_start);
+    printf("Spectral End: %u\n", scan->spectral_end);
+    printf("Successive Approximation: %u\n",
+           scan->successive_approx);
+
+    printf("\nSOS information read successfully!\n");
+    printf("=====================================\n");
+
+    return true;
+}
+ 
+bool read_marker(FILE *fp, QuantTables *qt,FrameInfo *frame,HuffmanTables *ht,ScanInfo *scan, bool *scan_started)
+{
+
+   *scan_started = false;
+
 	unsigned char byte;
 	
 	fread(&byte, 1, 1, fp);
@@ -373,10 +479,19 @@ bool read_marker(FILE *fp, QuantTables *qt,FrameInfo *frame,HuffmanTables *ht){
        		case 0xDA:
        			printf("SOS (Start of Scan)\n");
 			LENGTH(fp);
+
+                        if(!read_sos(fp, length, frame , ht, scan))
+                         {
+                            printf("SOS reading failed!\n");
+                            return false;
+                          }
+
+                          *scan_started = true;
+
        			break;
        			
        		case 0xD9:
-       			printf("EOI (End Of Image) detected!\n");
+       			printf("EOI (End Of Image)\n");
 			return true;
 	}
 	return false;
@@ -385,46 +500,34 @@ int main(){
         QuantTables qt = {0};
         FrameInfo frame ={0};
         HuffmanTables ht ={0};
-        bool eoi_found = false;
+        ScanInfo scan = {0};
+        bool scan_started = false;
 	bool t = false;
         FILE *fp;
         unsigned char buffer;
         size_t bytesRead;
 	bool end = false;
-        fp = fopen("/home/ronnie/Pictures/676037.jpg","rb");
+        fp = fopen("/home/piyasi-bera/Downloads/jpeg_parser_test(1).jpg","rb");
         if (fp == NULL){
                 printf("Unable to open file.\n");
                 return 1;
         }
         for (;;) {
-    		if (fread(&buffer, 1, 1, fp) != 1) {
-        		printf("\nUnexpected end of file!\n");
-        		break;
-    		}
-
-    		printf("%X", buffer);
-
-    		if(buffer == 0xFF) {
-        		printf("\nmarker found\n");
-
-        		end = read_marker(fp, &qt, &frame, &ht);
-
-        		if(end == true) {
-            			eoi_found = true;
-            			break;
-        		}
-    		}
-}
-	
-	// EOI Valiadation
-	if(eoi_found) {
-    		printf("\nJPEG Image ended successfully.\n");
+		fread(&buffer, 1, 1, fp);
+		printf("%X", buffer);
+		if(buffer == 0xFF){
+			printf("\nmarker found\n");
+			end = read_marker(fp,&qt,&frame, &ht, &scan, &scan_started);
+			if(end == true) {
+				break;
+			}
+                        if (scan_started == true)
+                        {
+                            printf("\nCompressed image data starts here.\n");
+                             break;
+                        }
+		}
 	}
-	else {
-	    printf("\nError: EOI marker not found!\n");
-	}
-	
-	// Quantization Table checks
 	for (int i = 0; i < MAX_QTABLES; i++) {
 		if (qt.defined[i]) {
 			printf("Table %d is stored.\n", i);
@@ -448,11 +551,6 @@ int main(){
            printf("AC Huffman Table %d is not defined.\n", i);
        }
         fclose(fp);
-        if(eoi_found) {
-    		printf("Image read successfully.\n");
-	}
-	else {
-    		printf("Image reading incomplete.\n");
-	}
+        printf("Image read successfully.\n");
         return 0;
 }
