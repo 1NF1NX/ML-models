@@ -29,6 +29,7 @@ after 33 bytes
 #include <stdint.h>
 #include <stdlib.h>
 #include <zlib.h>
+#include <stdbool.h>
 
 typedef struct IHDR {
 	unsigned char signature[8];
@@ -195,7 +196,12 @@ printf("total_out: %lu\n", strm.total_out);
 				image[index].a = output[i+3] + image[index - width].a;
 			}
 		}
-        printf("(%u, %u, %u, %u) ", image[index].r, image[index].g, image[index].b,image[index].a);
+     //   printf("(%u, %u, %u, %u) ", image[index].r, image[index].g, image[index].b,image[index].a);
+	printf("%u %u %u %u ",
+       image[index].r,
+       image[index].g,
+       image[index].b,
+       image[index].a);
     } 
 
     printf("\n");
@@ -230,5 +236,6 @@ int main() {
 	idat* head = Readpixel(fp);
 	decompress(head,p);
 	fclose(fp);
-	return 0;
+
+    return 0;
 }
