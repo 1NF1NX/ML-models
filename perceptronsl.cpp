@@ -26,7 +26,7 @@ public:
 int main() {
 	double x1[] = {0,1,0,1};
 	double x2[] = {0,0,1,1};
-	double target[] = {0,1,1,1};
+	double target[] = {0,1,1,0};
 	Perceptron perc;
 	for(int epoch = 0; epoch < 10000; epoch++){
 		int counter = 0;
