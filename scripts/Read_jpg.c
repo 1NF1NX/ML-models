@@ -507,7 +507,7 @@ int main(){
         unsigned char buffer;
         size_t bytesRead;
 	bool end = false;
-        fp = fopen("/home/piyasi-bera/Downloads/jpeg_parser_test(1).jpg","rb");
+        fp = fopen("Flower_stock_photo.jpg","rb");
         if (fp == NULL){
                 printf("Unable to open file.\n");
                 return 1;
