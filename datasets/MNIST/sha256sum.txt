@@ -1,0 +1,1 @@
+ebd205b55c618ba1caec7540745820477b4c83ffde23cda26c47a9bcd09d50a6  mnist.tar.gz

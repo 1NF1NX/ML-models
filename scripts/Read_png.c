@@ -25,217 +25,550 @@ after 33 bytes
 └──────────────┘
 
 */
+
 #include <stdio.h>
 #include <stdint.h>
 #include <stdlib.h>
+#include <string.h>
+#include <limits.h>
+
+#include "filepicker.h"
+
 #include <zlib.h>
-#include <stdbool.h>
 
 typedef struct IHDR {
-	unsigned char signature[8];
-	unsigned char length[4];
-	unsigned char data[13];
-	unsigned char crc[4];
-}ihdr;
+    unsigned char signature[8];
+    unsigned char length[4];
+    unsigned char data[13];
+    unsigned char crc[4];
+} ihdr;
 
 typedef struct IDAT {
-	unsigned char length[4];
-	unsigned char type[4];
-	unsigned char *data;
-	unsigned char crc[4];
-	struct IDAT *next;
-}idat;
+    unsigned char length[4];
+    unsigned char type[4];
+    unsigned char *data;
+    unsigned char crc[4];
+    struct IDAT *next;
+} idat;
 
-typedef struct Pixel{
+typedef struct Pixel {
     unsigned char r;
     unsigned char g;
     unsigned char b;
     unsigned char a;
-}pix;
+} pix;
 
-idat* Readpixel(FILE *fp) {
-	bool c = false;
-	idat *head;
-	idat *ptr;
 
-	while(1) {
-		idat *chunk = (idat*)malloc(sizeof(idat));
-		fread(chunk->length, 1, 4, fp);
-		fread(chunk->type, 1, 4, fp);
-			uint32_t val = ((uint32_t)chunk->length[0] << 24) |
-				 ((uint32_t)chunk->length[1] << 16) |
-				 ((uint32_t)chunk->length[2] << 8)  |
-				 chunk->length[3];
-		if(chunk->type[0] == 'I' && chunk->type[1] == 'D'
-		   && chunk->type[2] == 'A' && chunk->type[3] == 'T') {
-			chunk->data = malloc(val);
-			fread(chunk->data, 1, val, fp);
-			fread(chunk->crc, 1, 4, fp);
-			chunk->next = NULL;
-			if (c == false) {
-				head = chunk;
-				ptr = chunk;
-				c = true;
-				continue;
-			}
-			ptr->next = chunk;
-			ptr = chunk;
-		}
-		else if(chunk->type[0] == 'I' && chunk->type[1] == 'E'
-		   && chunk->type[2] == 'N' && chunk->type[3] == 'D')
-			return head; //for now for testing
-		else {
-			fseek(fp, val + 4, SEEK_CUR);
-			free(chunk);
-		}
-	}
+// Convert four big-endian bytes into an integer
+uint32_t read_uint32(unsigned char *b) {
+    return ((uint32_t)b[0] << 24) |
+           ((uint32_t)b[1] << 16) |
+           ((uint32_t)b[2] << 8) |
+           b[3];
 }
 
+
+// Read IDAT chunks
+idat *Readpixel(FILE *fp) {
+    idat *head = NULL;
+    idat *ptr = NULL;
+
+    while (1) {
+        unsigned char length_bytes[4];
+        unsigned char type[4];
+
+        if (fread(length_bytes, 1, 4, fp) != 4)
+            break;
+
+        if (fread(type, 1, 4, fp) != 4)
+            break;
+
+        uint32_t length = read_uint32(length_bytes);
+
+        // IDAT
+        if (memcmp(type, "IDAT", 4) == 0) {
+            idat *chunk = malloc(sizeof(idat));
+
+            if (!chunk)
+                return head;
+
+            memcpy(chunk->length, length_bytes, 4);
+            memcpy(chunk->type, type, 4);
+
+            chunk->data = malloc(length ? length : 1);
+
+            if (!chunk->data) {
+                free(chunk);
+                return head;
+            }
+
+            if (fread(chunk->data, 1, length, fp) != length) {
+                free(chunk->data);
+                free(chunk);
+                return head;
+            }
+
+            if (fread(chunk->crc, 1, 4, fp) != 4) {
+                free(chunk->data);
+                free(chunk);
+                return head;
+            }
+
+            chunk->next = NULL;
+
+            if (head == NULL) {
+                head = chunk;
+                ptr = chunk;
+            } else {
+                ptr->next = chunk;
+                ptr = chunk;
+            }
+        }
+
+        // IEND
+        else if (memcmp(type, "IEND", 4) == 0) {
+            fseek(fp, 4, SEEK_CUR);
+            break;
+        }
+
+        // Skip other chunks
+        else {
+            if (fseek(fp, (long)length + 4, SEEK_CUR) != 0)
+                break;
+        }
+    }
+
+    return head;
+}
+
+
+// Paeth predictor for PNG filter 4
+int paeth(int a, int b, int c) {
+    int p = a + b - c;
+
+    int pa = abs(p - a);
+    int pb = abs(p - b);
+    int pc = abs(p - c);
+
+    if (pa <= pb && pa <= pc)
+        return a;
+
+    if (pb <= pc)
+        return b;
+
+    return c;
+}
+
+
+// Free IDAT linked list
+void free_chunks(idat *chunk) {
+    while (chunk != NULL) {
+        idat *next = chunk->next;
+
+        free(chunk->data);
+        free(chunk);
+
+        chunk = next;
+    }
+}
+
+
+// Decode PNG
 int decompress(idat *chunk, ihdr p) {
-	z_stream strm = {0};
 
-	int ret = inflateInit(&strm);
-	uint32_t width =
-    ((uint32_t)p.data[0] << 24) |
-    ((uint32_t)p.data[1] << 16) |
-    ((uint32_t)p.data[2] << 8)  |
-    p.data[3];
-	uint32_t height =
-    ((uint32_t)p.data[4] << 24) |
-    ((uint32_t)p.data[5] << 16) |
-    ((uint32_t)p.data[6] << 8)  |
-    p.data[7];
-uint8_t bit_depth = p.data[8];
-uint8_t color_type = p.data[9];
+    uint32_t width = read_uint32(p.data);
+    uint32_t height = read_uint32(p.data + 4);
 
-printf("Width: %u\n", width);
-printf("Height: %u\n", height);
-printf("Bit depth: %u\n", bit_depth);
-printf("Color type: %u\n", color_type);
-	unsigned char output[height * (width * 4 + 1)];
-	while (chunk != NULL ) {
-	uint32_t length =
-    ((uint32_t)chunk->length[0] << 24) |
-    ((uint32_t)chunk->length[1] << 16) |
-    ((uint32_t)chunk->length[2] << 8)  |
-    chunk->length[3];
-	strm.next_in = chunk->data;
-	strm.avail_in = length;
-	strm.next_out = output + strm.total_out;
-	strm.avail_out = sizeof(output) - strm.total_out;
+    uint8_t bit_depth = p.data[8];
+    uint8_t color_type = p.data[9];
+    uint8_t interlace = p.data[12];
 
-	if (ret != Z_OK) {
-        	printf("inflateInit failed\n");
-        	return 1;
-    	}
-		
-	    ret = inflate(&strm, Z_FINISH);
-	    printf("avail_in: %u\n", strm.avail_in);
-printf("avail_out: %u\n", strm.avail_out);
-printf("total_out: %lu\n", strm.total_out);
-	    printf("\ninflate returned: %d\n", ret);
-	    printf("bytes produced: %lu\n",sizeof(output) - strm.avail_out);
+    int channel = 0;
 
-	    chunk = chunk ->next;
-	}
-	    inflateEnd(&strm);
-	//    printf("\nRAW OUTPUT:\n");
+    printf("Width: %u\n", width);
+    printf("Height: %u\n", height);
+    printf("Bit depth: %u\n", bit_depth);
+    printf("Color type: %u\n", color_type);
 
-/*	for (int i = 0; i < 1000; i++) {
-    	printf("%02X ", output[i]);
-	}
+    // Currently supporting 8-bit PNGs only
+    if (bit_depth != 8) {
+        printf("Unsupported bit depth\n");
+        return 1;
+    }
 
-	printf("\n");
-	*/
-	    pix *image = malloc(width * height * sizeof(pix));
-	    for (uint32_t y = 0; y < height; y++) {
+    // Currently supporting non-interlaced PNGs only
+    if (interlace != 0) {
+        printf("Interlaced PNG is not supported\n");
+        return 1;
+    }
 
-    	size_t row_start = y * (width * 4 + 1);
+    // Determine number of channels
+    switch (color_type) {
 
-    	unsigned char filter = output[row_start];
+        case 0:
+            // Grayscale
+            channel = 1;
+            break;
 
-    	printf("Row %u, filter = %u\n", y, filter);
+        case 2:
+            // RGB
+            channel = 3;
+            break;
 
-    	for (uint32_t x = 0; x < width; x++) {
+        case 3:
+            // Indexed color requires PLTE handling
+            printf("Indexed PNG is not supported yet\n");
+            return 1;
 
-        	size_t i = row_start + 1 + x * 4;
-		size_t index = y * width + x;
-		if(filter == 0) {
-			image[index].r = output[i];
-			image[index].g = output[i + 1];
-			image[index].b = output[i + 2];
-			image[index].a = output[i + 3];
-		}
+        case 4:
+            // Grayscale + Alpha
+            channel = 2;
+            break;
 
-		else if(filter == 1) {
-			if(x == 0) {
-				image[index].r = output[i];
-				image[index].g = output[i + 1];
-				image[index].b = output[i + 2];
-				image[index].a = output[i + 3];
-			}
-			else {
-				image[index].r = output[i] + image[index-1].r;
-				image[index].g = output[i + 1] + image[index-1].g;
-				image[index].b = output[i + 2] + image[index-1].b;
-				image[index].a = output[i + 3] + image[index-1].a;
-			}
-		}
+        case 6:
+            // RGBA
+            channel = 4;
+            break;
 
-		else if(filter == 2) {
-			if(y == 0) {
-				image[index].r = output[i];
-				image[index].g = output[i + 1];
-				image[index].b = output[i + 2];
-				image[index].a = output[i + 3];
-			}
-			else {
-				image[index].r = output[i] + image[index - width].r;
-				image[index].g = output[i+1] + image[index - width].b;
-				image[index].b = output[i+2] + image[index - width].g;
-				image[index].a = output[i+3] + image[index - width].a;
-			}
-		}
-     //   printf("(%u, %u, %u, %u) ", image[index].r, image[index].g, image[index].b,image[index].a);
-	printf("%u %u %u %u ",
-       image[index].r,
-       image[index].g,
-       image[index].b,
-       image[index].a);
-    } 
+        default:
+            printf("Unknown color type\n");
+            return 1;
+    }
+
+    if (width == 0 || height == 0)
+        return 1;
+
+    // Calculate decompressed image size
+    if ((size_t)width > (SIZE_MAX - 1) / channel)
+        return 1;
+
+    size_t row_bytes = (size_t)width * channel;
+
+    if ((size_t)height > SIZE_MAX / (row_bytes + 1))
+        return 1;
+
+    size_t output_size = (row_bytes + 1) * height;
+
+    if (output_size > UINT_MAX)
+        return 1;
+
+    // Combine all IDAT data into one compressed buffer
+    unsigned char *compressed = NULL;
+    size_t compressed_size = 0;
+
+    while (chunk != NULL) {
+
+        uint32_t length = read_uint32(chunk->length);
+
+        if (length > SIZE_MAX - compressed_size) {
+            free(compressed);
+            return 1;
+        }
+
+        unsigned char *temp = realloc(
+            compressed,
+            compressed_size + length
+        );
+
+        if (!temp) {
+            free(compressed);
+            return 1;
+        }
+
+        compressed = temp;
+
+        memcpy(
+            compressed + compressed_size,
+            chunk->data,
+            length
+        );
+
+        compressed_size += length;
+        chunk = chunk->next;
+    }
+
+    if (compressed_size == 0 || compressed_size > UINT_MAX) {
+        free(compressed);
+        return 1;
+    }
+
+    // Allocate decompressed output
+    unsigned char *output = malloc(output_size);
+
+    if (!output) {
+        free(compressed);
+        return 1;
+    }
+
+    // Zlib decompression
+    z_stream strm = {0};
+
+    int ret = inflateInit(&strm);
+
+    if (ret != Z_OK) {
+        printf("inflateInit failed\n");
+        free(compressed);
+        free(output);
+        return 1;
+    }
+
+    strm.next_in = compressed;
+    strm.avail_in = (uInt)compressed_size;
+
+    strm.next_out = output;
+    strm.avail_out = (uInt)output_size;
+
+    ret = inflate(&strm, Z_FINISH);
+
+    printf("inflate returned: %d\n", ret);
+    printf("Bytes produced: %lu\n", (unsigned long)strm.total_out);
+
+    inflateEnd(&strm);
+    free(compressed);
+
+    if (ret != Z_STREAM_END || strm.total_out != output_size) {
+        printf("Decompression failed or output size is incorrect\n");
+        free(output);
+        return 1;
+    }
+
+    // --------------------------------
+    // PNG FILTER RECONSTRUCTION
+    // --------------------------------
+
+    int bpp = channel;
+
+    for (uint32_t y = 0; y < height; y++) {
+
+        size_t row_start = (size_t)y * (row_bytes + 1);
+
+        unsigned char filter = output[row_start];
+
+        unsigned char *current = output + row_start + 1;
+
+        unsigned char *previous = NULL;
+
+        if (y > 0) {
+            previous = output + row_start - row_bytes;
+        }
+
+        if (filter > 4) {
+            printf("Invalid PNG filter: %u\n", filter);
+            free(output);
+            return 1;
+        }
+
+        for (size_t x = 0; x < row_bytes; x++) {
+
+            int left = 0;
+            int up = 0;
+            int upper_left = 0;
+
+            if (x >= (size_t)bpp)
+                left = current[x - bpp];
+
+            if (previous != NULL)
+                up = previous[x];
+
+            if (previous != NULL && x >= (size_t)bpp)
+                upper_left = previous[x - bpp];
+
+            switch (filter) {
+
+                case 0:
+                    // None
+                    break;
+
+                case 1:
+                    // Sub
+                    current[x] = (unsigned char)(
+                        current[x] + left
+                    );
+                    break;
+
+                case 2:
+                    // Up
+                    current[x] = (unsigned char)(
+                        current[x] + up
+                    );
+                    break;
+
+                case 3:
+                    // Average
+                    current[x] = (unsigned char)(
+                        current[x] + (left + up) / 2
+                    );
+                    break;
+
+                case 4:
+                    // Paeth
+                    current[x] = (unsigned char)(
+                        current[x] + paeth(
+                            left,
+                            up,
+                            upper_left
+                        )
+                    );
+                    break;
+            }
+        }
+    }
+
+    // --------------------------------
+    // CONVERT RAW BYTES INTO PIXELS
+    // --------------------------------
+
+    if ((size_t)width * height > SIZE_MAX / sizeof(pix)) {
+        free(output);
+        return 1;
+    }
+
+    pix *image = malloc(
+        (size_t)width * height * sizeof(pix)
+    );
+
+    if (!image) {
+        free(output);
+        return 1;
+    }
+
+    for (uint32_t y = 0; y < height; y++) {
+
+        size_t row_start = (size_t)y * (row_bytes + 1) + 1;
+
+        for (uint32_t x = 0; x < width; x++) {
+
+            size_t i = row_start + (size_t)x * channel;
+            size_t index = (size_t)y * width + x;
+
+            switch (color_type) {
+
+                case 0:
+                    // Grayscale
+                    image[index].r = output[i];
+                    image[index].g = output[i];
+                    image[index].b = output[i];
+                    image[index].a = 255;
+                    break;
+
+                case 2:
+                    // RGB
+                    image[index].r = output[i];
+                    image[index].g = output[i + 1];
+                    image[index].b = output[i + 2];
+                    image[index].a = 255;
+                    break;
+
+                case 4:
+                    // Grayscale + Alpha
+                    image[index].r = output[i];
+                    image[index].g = output[i];
+                    image[index].b = output[i];
+                    image[index].a = output[i + 1];
+                    break;
+
+                case 6:
+                    // RGBA
+                    image[index].r = output[i];
+                    image[index].g = output[i + 1];
+                    image[index].b = output[i + 2];
+                    image[index].a = output[i + 3];
+                    break;
+            }
+        }
+    }
+
+    // Display a small sample of decoded pixels
+    printf("\nFirst 10 decoded pixels:\n");
+
+    size_t total_pixels = (size_t)width * height;
+    size_t sample = total_pixels < 10 ? total_pixels : 10;
+
+    for (size_t i = 0; i < sample; i++) {
+        printf(
+            "(%u, %u, %u, %u) ",
+            image[i].r,
+            image[i].g,
+            image[i].b,
+            image[i].a
+        );
+    }
 
     printf("\n");
-}
 
-	    return 0;
-}
-
-int main() {
-	FILE *fp = fopen("cnn_rgb_example.png","rb");
-	if (fp == NULL) {
-		printf("Could not open file!");
-		return 1;
-	}
-	
-	ihdr p;
-	unsigned char byte;
-	for (int i = 0; i < 33; i++) {
-		fread(&byte, 1, 1, fp);
-		if (i < 8)
-			p.signature[i] = byte;
-		else if (i >= 8 && i < 12) 
-			p.length[i-8] = byte;
-		
-		else if(i >= 16 && i < 29) 
-			p.data[i-16] = byte;
-		else if(i >= 29 && i < 33)
-		       p.crc[i-29] = byte;
-		printf("%X ", byte);
-	}
-
-	idat* head = Readpixel(fp);
-	decompress(head,p);
-	fclose(fp);
+    free(image);
+    free(output);
 
     return 0;
 }
+
+
+//int main(int argc, char *argv[]) {
+
+int main() {
+   for(int i = 0 ; i < 70000;i++) {
+   // const char *filename = argc > 1 ? argv[1] : "cnn_rgb_example.png";
+    char *filename = pick_random_file();
+    printf("Path: '%s'\n", filename);
+    printf("Path length: %zu\n", strlen(filename));
+/*
+for (int i = 0; filename[i] != '\0'; i++) {
+    printf("%d ", (unsigned char)filename[i]);
+}
+printf("\n");
+*/
+    FILE *fp = fopen(filename, "rb");
+
+    if (fp == NULL) {
+        printf("Could not open file! %s\n", filename);
+        return 1;
+    }
+
+    ihdr p;
+
+    unsigned char ihdr_type[4];
+
+    // Read PNG header
+    if (fread(p.signature, 1, 8, fp) != 8 ||
+        fread(p.length, 1, 4, fp) != 4 ||
+        fread(ihdr_type, 1, 4, fp) != 4 ||
+        fread(p.data, 1, 13, fp) != 13 ||
+        fread(p.crc, 1, 4, fp) != 4) {
+
+        printf("Could not read PNG header\n");
+        fclose(fp);
+        return 1;
+    }
+
+    // Validate PNG signature
+    unsigned char signature[8] = {
+        137, 80, 78, 71, 13, 10, 26, 10
+    };
+
+    if (memcmp(p.signature, signature, 8) != 0 ||
+        memcmp(ihdr_type, "IHDR", 4) != 0 ||
+        read_uint32(p.length) != 13) {
+
+        printf("Invalid PNG file\n");
+        fclose(fp);
+        return 1;
+    }
+
+    // Read IDAT chunks
+    idat *head = Readpixel(fp);
+
+    if (head == NULL) {
+        printf("No IDAT data found\n");
+        fclose(fp);
+        return 1;
+    }
+
+    int result = decompress(head, p);
+
+    free_chunks(head);
+    fclose(fp);
+    
+    //return result;
+    }
+}
+
