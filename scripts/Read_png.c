@@ -31,6 +31,7 @@ after 33 bytes
 #include <stdlib.h>
 #include <string.h>
 #include <limits.h>
+#include <unistd.h>
 
 #include "filepicker.h"
 
@@ -507,6 +508,11 @@ int decompress(idat *chunk, ihdr p) {
 
 int main() {
    for(int i = 0 ; i < 70000;i++) {
+	   printf("========Images processed: %d========",i);
+	/*   if((i+1) % 18000 == 0) {
+		printf("Processed %d images. Resting...\n", i + 1);
+       	   	sleep(120);
+   }  */
    // const char *filename = argc > 1 ? argv[1] : "cnn_rgb_example.png";
     char *filename = pick_random_file();
     printf("Path: '%s'\n", filename);
@@ -570,5 +576,6 @@ printf("\n");
     
     //return result;
     }
+    printf("\n===File reading completed===\n");
 }
 

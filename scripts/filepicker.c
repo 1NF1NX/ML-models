@@ -7,7 +7,7 @@ char *pick_random_file(void) {
 	srand(time(NULL));
 	int digit = rand() % 10;
 	char folder[255];
-        snprintf(folder, sizeof(folder),"/home/ashansud/cnn-backup/ML-models/datasets/MNIST/mnist/training/%d", digit);
+        snprintf(folder, sizeof(folder),"/home/ashansud/C/Deeplearning/datasets/MNIST/mnist/training/%d", digit);
 	char command[512];
 	snprintf(command, sizeof(command), "ls -U %s | shuf -n 1", folder);
 
