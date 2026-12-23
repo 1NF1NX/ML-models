@@ -33,7 +33,8 @@ after 33 bytes
 #include <limits.h>
 #include <unistd.h>
 
-#include "filepicker.h"
+#include "fileshuffler.h"
+//#include "filepicker.h"
 
 #include <zlib.h>
 
@@ -496,25 +497,29 @@ int decompress(idat *chunk, ihdr p) {
     }
 
     printf("\n");
-
+/*
     free(image);
     free(output);
-
+*/
     return 0;
 }
 
 
 //int main(int argc, char *argv[]) {
 
-int main() {
-   for(int i = 0 ; i < 70000;i++) {
+int main(void) {
+	extraction();
+	shuffling();
+   for(int i = 0; i < c; i++) {
 	   printf("========Images processed: %d========",i);
 	/*   if((i+1) % 18000 == 0) {
 		printf("Processed %d images. Resting...\n", i + 1);
        	   	sleep(120);
    }  */
    // const char *filename = argc > 1 ? argv[1] : "cnn_rgb_example.png";
-    char *filename = pick_random_file();
+   // char *filename = pick_random_file();
+    char filename[255]; 
+    snprintf(filename, sizeof(filename), "%s%d/%s",base, images[i].digit, images[i].filename);
     printf("Path: '%s'\n", filename);
     printf("Path length: %zu\n", strlen(filename));
 /*
@@ -577,5 +582,6 @@ printf("\n");
     //return result;
     }
     printf("\n===File reading completed===\n");
+    return 0;
 }
 

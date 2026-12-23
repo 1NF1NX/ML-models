@@ -2,14 +2,13 @@
 #include <dirent.h>
 #include <stdlib.h>
 #include <time.h>
+
+#include "fileshuffler.h"
 //#include <pthread.h>
 
 //#define THREAD_COUNT 8
 
-typedef struct {
-    char filename[32];
-    int digit;
-} ImageFile;
+
 /*
 pthread_t threads[THREAD_COUNT];
 pthread_mutex_t mutex = PTHREAD_MUTEX_INITIALIZER;
@@ -19,12 +18,14 @@ int next_image = 0;
 ImageFile images[60000];
 int c = 0;
 
-int extraction() {
+char base[255] = "/home/ashansud/C/Deeplearning/datasets/MNIST/mnist/training/";
+
+int extraction(void) {
 	//srand((unsigned int)time(NULL));
 	//int set = rand() % 10;
 	for(int i = 0; i < 10; i++) {
 	char folder [255];
-	snprintf(folder, sizeof(folder),"/home/ashansud/C/Deeplearning/datasets/MNIST/mnist/training/%d", i);
+	snprintf(folder, sizeof(folder), "%s%d/",base, i);
 	DIR *dir = opendir(folder);
 	if(dir == NULL) {
 		printf("Couldnt open dir: %s\n", folder);
@@ -103,15 +104,16 @@ void *decode_worker(void *arg) {
 
     return NULL;
 }
- */
+ 
 void main() {
 	extraction();
 	shuffling();
-/*	for (int i = 0; i < THREAD_COUNT; i++) {
+	for (int i = 0; i < THREAD_COUNT; i++) {
         	pthread_create(&threads[i], NULL, decode_worker, NULL);
         }  	
 	for(int i = 0; i < THREAD_COUNT; i++) {
 		pthread_join(threads[i],NULL);
 	}
-	*/
 }
+*/
+
