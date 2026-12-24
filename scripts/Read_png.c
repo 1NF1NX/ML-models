@@ -34,6 +34,7 @@ after 33 bytes
 #include <unistd.h>
 
 #include "fileshuffler.h"
+#include "Read_png.h"
 //#include "filepicker.h"
 
 #include <zlib.h>
@@ -52,13 +53,6 @@ typedef struct IDAT {
     unsigned char crc[4];
     struct IDAT *next;
 } idat;
-
-typedef struct Pixel {
-    unsigned char r;
-    unsigned char g;
-    unsigned char b;
-    unsigned char a;
-} pix;
 
 
 // Convert four big-endian bytes into an integer
@@ -587,4 +581,3 @@ printf("\n");
     printf("\n===File reading completed===\n");
     return 0;
 }
-
