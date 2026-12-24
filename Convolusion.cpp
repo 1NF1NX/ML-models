@@ -1,5 +1,8 @@
 #include <iostream>
 #include <cmath>
+
+#include "scripts/Read_png.h"
+
 using namespace std; 
 
 void pooling(int padding[6][6], int pooled[3][3]) {
@@ -39,16 +42,33 @@ int *flattenpool(int pooled[3][3]) {
 	return flat;
 }	
 
-int main() {
-	int input[7][7]={
-		{0,0,1,1,1,1,0},
-		{0,0,0,0,0,1,0},
-		{0,0,0,0,1,0,0},
-		{0,0,0,1,0,0,0},
-		{0,0,0,1,0,0,0},
-		{0,0,0,1,0,0,0},
-		{0,0,0,0,1,0,0},
-	};
+int main(void) {
+	for(int i = 0; i < 60000; i++) {
+		PNG data = init(i);
+		int input[data.width][data.height];
+		for(int j = 0; j < data.height; j++) {
+			for(int k = 0; k < data.width; k++) {
+				input[j][k] = data.image[j*data.width+k].r;
+			}
+		}
+		for (int j = 0; j < 5; j++) {
+    for (int k = 0; k < 5; k++) {
+        cout << input[j][k] << "\t";
+    }
+    cout << endl;
+}
+	
+	for (int j = 0; j < 28; j++) {
+    for (int k = 0; k < 28; k++) {
+        if (input[j][k] > 180)
+            cout << "##";
+        else if (input[j][k] > 80)
+            cout << "..";
+        else
+            cout << "  ";
+    }
+    cout << endl;
+}
 
 	int filter[3][3] = {
         	{1, 0, -1},
@@ -138,8 +158,10 @@ int main() {
 	cout << "Sum: " << y << endl;
 
 	float prediction = 1.0f / (1.0f + exp(-y));
-
+	delete[] flat;
+	free(data.image);
 	cout << "Weighted Sum: " << y << endl;
 	cout << "Prediction: " << prediction << endl;
+	}
     return 0;
 }
