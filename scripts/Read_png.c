@@ -176,10 +176,10 @@ void free_chunks(idat *chunk) {
 
 
 // Decode PNG
-int decompress(idat *chunk, ihdr p) {
+int decompress(idat *chunk, ihdr p, pix **image, uint32_t *width, uint32_t *height) {
 
-    uint32_t width = read_uint32(p.data);
-    uint32_t height = read_uint32(p.data + 4);
+    *width = read_uint32(p.data);
+    *height = read_uint32(p.data + 4);
 
     uint8_t bit_depth = p.data[8];
     uint8_t color_type = p.data[9];
@@ -187,8 +187,8 @@ int decompress(idat *chunk, ihdr p) {
 
     int channel = 0;
 
-    printf("Width: %u\n", width);
-    printf("Height: %u\n", height);
+    printf("Width: %u\n", *width);
+    printf("Height: %u\n", *height);
     printf("Bit depth: %u\n", bit_depth);
     printf("Color type: %u\n", color_type);
 
@@ -249,7 +249,7 @@ int decompress(idat *chunk, ihdr p) {
     if ((size_t)height > SIZE_MAX / (row_bytes + 1))
         return 1;
 
-    size_t output_size = (row_bytes + 1) * height;
+    size_t output_size = (row_bytes + 1) * (*height);
 
     if (output_size > UINT_MAX)
         return 1;
@@ -340,7 +340,7 @@ int decompress(idat *chunk, ihdr p) {
 
     int bpp = channel;
 
-    for (uint32_t y = 0; y < height; y++) {
+    for (uint32_t y = 0; y < *height; y++) {
 
         size_t row_start = (size_t)y * (row_bytes + 1);
 
@@ -420,13 +420,13 @@ int decompress(idat *chunk, ihdr p) {
     // CONVERT RAW BYTES INTO PIXELS
     // --------------------------------
 
-    if ((size_t)width * height > SIZE_MAX / sizeof(pix)) {
+    if ((size_t)width * (*height) > SIZE_MAX / sizeof(pix)) {
         free(output);
         return 1;
     }
 
-    pix *image = malloc(
-        (size_t)width * height * sizeof(pix)
+    *image = malloc(
+        (size_t)width * (*height) * sizeof(pix)
     );
 
     if (!image) {
@@ -434,47 +434,47 @@ int decompress(idat *chunk, ihdr p) {
         return 1;
     }
 
-    for (uint32_t y = 0; y < height; y++) {
+    for (uint32_t y = 0; y < (*height); y++) {
 
         size_t row_start = (size_t)y * (row_bytes + 1) + 1;
 
         for (uint32_t x = 0; x < width; x++) {
 
             size_t i = row_start + (size_t)x * channel;
-            size_t index = (size_t)y * width + x;
+            size_t index = (size_t)y * (*width) + x;
 
             switch (color_type) {
 
                 case 0:
                     // Grayscale
-                    image[index].r = output[i];
-                    image[index].g = output[i];
-                    image[index].b = output[i];
-                    image[index].a = 255;
+                    image[index]->r = output[i];
+                    image[index]->g = output[i];
+                    image[index]->b = output[i];
+                    image[index]->a = 255;
                     break;
 
                 case 2:
                     // RGB
-                    image[index].r = output[i];
-                    image[index].g = output[i + 1];
-                    image[index].b = output[i + 2];
-                    image[index].a = 255;
+                    image[index]->r = output[i];
+                    image[index]->g = output[i + 1];
+                    image[index]->b = output[i + 2];
+                    image[index]->a = 255;
                     break;
 
                 case 4:
                     // Grayscale + Alpha
-                    image[index].r = output[i];
-                    image[index].g = output[i];
-                    image[index].b = output[i];
-                    image[index].a = output[i + 1];
+                    image[index]->r = output[i];
+                    image[index]->g = output[i];
+                    image[index]->b = output[i];
+                    image[index]->a = output[i + 1];
                     break;
 
                 case 6:
                     // RGBA
-                    image[index].r = output[i];
-                    image[index].g = output[i + 1];
-                    image[index].b = output[i + 2];
-                    image[index].a = output[i + 3];
+                    image[index]->r = output[i];
+                    image[index]->g = output[i + 1];
+                    image[index]->b = output[i + 2];
+                    image[index]->a = output[i + 3];
                     break;
             }
         }
@@ -483,16 +483,16 @@ int decompress(idat *chunk, ihdr p) {
     // Display a small sample of decoded pixels
     printf("\nFirst 10 decoded pixels:\n");
 
-    size_t total_pixels = (size_t)width * height;
+    size_t total_pixels = (size_t)width * (*height);
     size_t sample = total_pixels < 10 ? total_pixels : 10;
 
     for (size_t i = 0; i < sample; i++) {
         printf(
             "(%u, %u, %u, %u) ",
-            image[i].r,
-            image[i].g,
-            image[i].b,
-            image[i].a
+            image[i]->r,
+            image[i]->g,
+            image[i]->b,
+            image[i]->a
         );
     }
 
@@ -573,9 +573,12 @@ printf("\n");
         fclose(fp);
         return 1;
     }
+    pix *image = NULL;
+    uint32_t width = 0;
+    uint32_t height = 0;
+    int result = decompress(head, p, &image, &width, &height);
 
-    int result = decompress(head, p);
-
+    printf("\n==========CHECKING===========\nWidth: %d\nHeight: %d\n==============CHECKING===========\n", width, height);
     free_chunks(head);
     fclose(fp);
     
