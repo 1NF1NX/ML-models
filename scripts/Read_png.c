@@ -231,16 +231,16 @@ int decompress(idat *chunk, ihdr p, pix **image, uint32_t *width, uint32_t *heig
             return 1;
     }
 
-    if (width == 0 || height == 0)
+    if (*width == 0 || *height == 0)
         return 1;
 
     // Calculate decompressed image size
-    if ((size_t)width > (SIZE_MAX - 1) / channel)
+    if ((size_t)*width > (SIZE_MAX - 1) / channel)
         return 1;
 
-    size_t row_bytes = (size_t)width * channel;
+    size_t row_bytes = (size_t)*width * channel;
 
-    if ((size_t)height > SIZE_MAX / (row_bytes + 1))
+    if ((size_t)*height > SIZE_MAX / (row_bytes + 1))
         return 1;
 
     size_t output_size = (row_bytes + 1) * (*height);
@@ -414,16 +414,16 @@ int decompress(idat *chunk, ihdr p, pix **image, uint32_t *width, uint32_t *heig
     // CONVERT RAW BYTES INTO PIXELS
     // --------------------------------
 
-    if ((size_t)width * (*height) > SIZE_MAX / sizeof(pix)) {
+    if ((size_t)*width * (*height) > SIZE_MAX / sizeof(pix)) {
         free(output);
         return 1;
     }
 
     *image = malloc(
-        (size_t)width * (*height) * sizeof(pix)
+        (size_t)*width * (*height) * sizeof(pix)
     );
 
-    if (!image) {
+    if (!*image) {
         free(output);
         return 1;
     }
@@ -432,7 +432,7 @@ int decompress(idat *chunk, ihdr p, pix **image, uint32_t *width, uint32_t *heig
 
         size_t row_start = (size_t)y * (row_bytes + 1) + 1;
 
-        for (uint32_t x = 0; x < width; x++) {
+        for (uint32_t x = 0; x < (*width); x++) {
 
             size_t i = row_start + (size_t)x * channel;
             size_t index = (size_t)y * (*width) + x;
@@ -441,34 +441,34 @@ int decompress(idat *chunk, ihdr p, pix **image, uint32_t *width, uint32_t *heig
 
                 case 0:
                     // Grayscale
-                    image[index]->r = output[i];
-                    image[index]->g = output[i];
-                    image[index]->b = output[i];
-                    image[index]->a = 255;
+		    (*image)[index].r = output[i];
+                    (*image)[index].g = output[i];
+                    (*image)[index].b = output[i];
+                    (*image)[index].a = 255;
                     break;
 
                 case 2:
                     // RGB
-                    image[index]->r = output[i];
-                    image[index]->g = output[i + 1];
-                    image[index]->b = output[i + 2];
-                    image[index]->a = 255;
+                    (*image)[index].r = output[i];
+                    (*image)[index].g = output[i + 1];
+                    (*image)[index].b = output[i + 2];
+                    (*image)[index].a = 255;
                     break;
 
                 case 4:
                     // Grayscale + Alpha
-                    image[index]->r = output[i];
-                    image[index]->g = output[i];
-                    image[index]->b = output[i];
-                    image[index]->a = output[i + 1];
+                    (*image)[index].r = output[i];
+                    (*image)[index].g = output[i];
+                    (*image)[index].b = output[i];
+                    (*image)[index].a = output[i + 1];
                     break;
 
                 case 6:
                     // RGBA
-                    image[index]->r = output[i];
-                    image[index]->g = output[i + 1];
-                    image[index]->b = output[i + 2];
-                    image[index]->a = output[i + 3];
+                    (*image)[index].r = output[i];
+                    (*image)[index].g = output[i + 1];
+                    (*image)[index].b = output[i + 2];
+                    (*image)[index].a = output[i + 3];
                     break;
             }
         }
@@ -477,42 +477,59 @@ int decompress(idat *chunk, ihdr p, pix **image, uint32_t *width, uint32_t *heig
     // Display a small sample of decoded pixels
     printf("\nFirst 10 decoded pixels:\n");
 
-    size_t total_pixels = (size_t)width * (*height);
+    size_t total_pixels = (size_t)(*width) * (*height);
     size_t sample = total_pixels < 10 ? total_pixels : 10;
 
     for (size_t i = 0; i < sample; i++) {
         printf(
             "(%u, %u, %u, %u) ",
-            image[i]->r,
-            image[i]->g,
-            image[i]->b,
-            image[i]->a
+            (*image)[i].r,
+            (*image)[i].g,
+            (*image)[i].b,
+            (*image)[i].a
         );
     }
 
     printf("\n");
-/*
-    free(image);
+
+//    free(image);
     free(output);
-*/
+
     return 0;
 }
 
 
+/*
+*--------------------------------------*
+-----------------------------------------
+Initilization function
+-----------------------------------------
+*--------------------------------------*
+*/
+PNG init(int i) {
 //int main(int argc, char *argv[]) {
-
+/*
 int main(void) {
 	extraction();
 	shuffling();
    for(int i = 0; i < c; i++) {
+   */
 	   printf("========Images processed: %d========",i);
-	/*   if((i+1) % 18000 == 0) {
-		printf("Processed %d images. Resting...\n", i + 1);
-       	   	sleep(120);
-   }  */
+//	   if((i+1) % 18000 == 0) {
+//		printf("Processed %d images. Resting...\n", i + 1);
+  //     	   	sleep(120);
+  // }  
    // const char *filename = argc > 1 ? argv[1] : "cnn_rgb_example.png";
    // char *filename = pick_random_file();
+    if(i == 0) {
+	extraction();
+	shuffling();
+    }		
+    PNG data = {0};
+
     char filename[255]; 
+    printf("Digit: %d\n", images[i].digit);
+printf("Filename: '%s'\n", images[i].filename);
     snprintf(filename, sizeof(filename), "%s%d/%s",base, images[i].digit, images[i].filename);
     printf("Path: '%s'\n", filename);
     printf("Path length: %zu\n", strlen(filename));
@@ -526,7 +543,7 @@ printf("\n");
 
     if (fp == NULL) {
         printf("Could not open file! %s\n", filename);
-        return 1;
+        return data;
     }
 
     ihdr p;
@@ -542,7 +559,7 @@ printf("\n");
 
         printf("Could not read PNG header\n");
         fclose(fp);
-        return 1;
+        return data;
     }
 
     // Validate PNG signature
@@ -556,7 +573,7 @@ printf("\n");
 
         printf("Invalid PNG file\n");
         fclose(fp);
-        return 1;
+        return data;
     }
 
     // Read IDAT chunks
@@ -565,19 +582,26 @@ printf("\n");
     if (head == NULL) {
         printf("No IDAT data found\n");
         fclose(fp);
-        return 1;
+        return data;
     }
     pix *image = NULL;
     uint32_t width = 0;
     uint32_t height = 0;
     int result = decompress(head, p, &image, &width, &height);
+    if (result != 0) {
+    free(image);
+    free_chunks(head);
+    fclose(fp);
+    return data;
+}
 
     printf("\n==========CHECKING===========\nWidth: %d\nHeight: %d\n==============CHECKING===========\n", width, height);
     free_chunks(head);
-    fclose(fp);
-    
-    //return result;
-    }
+    data.width = width;
+    data.height = height;
+    data.image = image;
+    data.digit = images[i].digit;
+    fclose(fp);   // }
     printf("\n===File reading completed===\n");
-    return 0;
+    return data;
 }
