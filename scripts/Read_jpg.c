@@ -4,6 +4,7 @@
 #include "jpeg_reconstruct.h"
 #include "image.h"
 #include <stdlib.h>
+#include "flattening.h"
 
 #define MAX_QTABLES 4
 
@@ -831,7 +832,7 @@ int main(){
         unsigned char buffer;
         size_t bytesRead;
 	bool end = false;
-        fp = fopen("/home/piyasi-bera/Downloads/Flower_stock_photo.jpg","rb");
+        fp = fopen("/home/piyasi-bera/Downloads/Virat_Kohli_portrait.jpeg","rb");
         if (fp == NULL){
                 printf("Unable to open file.\n");
                 return 1;
@@ -959,8 +960,31 @@ int main(){
                                    {
                                       int mcu_number = my * mcu_columns + mx;
 
-                                      uint8_t mcu_pixels[16][64];
-                                      int block_number = 0;
+/* Calculate the maximum number of blocks in this MCU */
+int max_blocks = 0;
+
+for (int s = 0; s < scan.num_components; s++)
+{
+    int f = frame_index[s];
+
+    int H = frame.components[f].sampling_factor >> 4;
+    int V = frame.components[f].sampling_factor & 0x0F;
+
+    max_blocks += H * V;
+}
+
+/* Allocate memory for the MCU blocks */
+uint8_t (*mcu_pixels)[64] =
+    malloc((size_t)max_blocks * sizeof(*mcu_pixels));
+
+if (mcu_pixels == NULL)
+{
+    printf("MCU memory allocation failed!\n");
+    fclose(fp);
+    return 1;
+}
+
+int block_number = 0;
 
                                       //Component loop 
                                       for(int s = 0; s < scan.num_components ; s++)
@@ -1121,14 +1145,16 @@ int main(){
 		    
 
 // Verify MCU block count
-        if (block_number != 6)
+        if (block_number != max_blocks)
         {
             printf(
                 "\nIncorrect block count in MCU %d: %d\n",
                 mcu_number + 1,
-                block_number
+                block_number,
+                max_blocks
             );
-
+            
+            free(mcu_pixels);
             fclose(fp);
             return 1;
         }
@@ -1163,7 +1189,8 @@ int main(){
                 total_mcus
             );
         }
-
+        
+        free(mcu_pixels);
     } // MCU column loop ends
 
 } // MCU row loop ends
@@ -1180,18 +1207,125 @@ if (rgb == NULL)
     return 1;
 }
 
+int width = image.component[0].width;
+int height = image.component[0].height;
+
 printf("\nRGB array created successfully!\n");
+printf("\nComplete RGB values of the image:\n");
 
-printf("First 10 RGB pixels:\n");
+size_t total_pixels = (size_t)width * height;
 
-for (int i = 0; i < 30; i += 3)
+for (size_t i = 0; i < total_pixels; i++)
 {
-    printf("Pixel %d: R=%u G=%u B=%u\n",
-           i / 3,
-           rgb[i],
-           rgb[i + 1],
-           rgb[i + 2]);
+    size_t index = i * 3;
+
+    printf("Pixel %zu: R=%u G=%u B=%u\n",
+           i,
+           (unsigned int)rgb[index],
+           (unsigned int)rgb[index + 1],
+           (unsigned int)rgb[index + 2]);
 }
+
+printf("\nTotal pixels printed: %zu\n", total_pixels);
+
+
+
+
+// Initialize linked list
+FlattenList list;
+
+initialize_list(&list);
+
+printf("\nStarting RGB flattening...\n");
+
+// Flatten actual JPEG RGB data
+flatten_rgb_image_blocks(
+    &list,
+    rgb,
+    width,
+    height
+);
+
+// Display total number of nodes
+printf("\nRGB flattening completed!\n");
+
+printf("Total linked list nodes: %zu\n", list.size);
+
+// Display first 30 nodes only
+printf("\nComplete flattened linked list:\n");
+
+Node *temp = list.head;
+
+while (temp != NULL)
+{
+    printf("%u -> ", (unsigned int)temp->rgb);
+    temp = temp->next;
+}
+
+printf("NULL\n");
+
+printf("\nTotal nodes: %zu\n" , list.size);
+
+// Save all RGB pixel values
+FILE *rgb_file = fopen("rgb_values.txt", "w");
+
+if (rgb_file == NULL)
+{
+    printf("Cannot create RGB values file!\n");
+}
+else
+{
+    size_t total_pixels = (size_t)width * height;
+
+    for (size_t i = 0; i < total_pixels; i++)
+    {
+        size_t index = i * 3;
+
+        fprintf(rgb_file,
+                "Pixel %zu: R=%u G=%u B=%u\n",
+                i,
+                (unsigned int)rgb[index],
+                (unsigned int)rgb[index + 1],
+                (unsigned int)rgb[index + 2]);
+    }
+
+    fclose(rgb_file);
+
+    printf("\nAll RGB values saved successfully!\n");
+}
+
+
+// Save all flattened linked-list values
+FILE *flat_file = fopen("flattened_values.txt", "w");
+
+if (flat_file == NULL)
+{
+    printf("Cannot create flattened values file!\n");
+}
+else
+{
+    Node *current = list.head;
+
+    size_t count = 0;
+
+    while (current != NULL)
+    {
+        fprintf(flat_file, "%u\n",
+                (unsigned int)current->rgb);
+
+        current = current->next;
+        count++;
+    }
+
+    fclose(flat_file);
+
+    printf("\nAll flattened values saved successfully!\n");
+    printf("Total values written: %zu\n", count);
+}
+
+
+// Free memory
+free_list(&list);
 free(rgb);
 
 if (save_rgb_image(&image, "reconstructed.ppm"))
@@ -1239,4 +1373,3 @@ break;
 
     return 0;
 }
-
