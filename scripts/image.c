@@ -135,21 +135,23 @@ uint8_t *convert_ycbcr_to_rgb(ImagePlanes *image)
     int width = Y->width;
     int height = Y->height;
 
-    if (width <= 0 || height <= 0 ||
-        Cb->width <= 0 || Cb->height <= 0 ||
-        Cr->width <= 0 || Cr->height <= 0)
-        return NULL;
-
-    if (width != Y->padded_width ||
-        height != Y->padded_height)
-        return NULL;
+if (width <= 0 || height <= 0 ||
+    Y->padded_width < width ||
+    Y->padded_height < height ||
+    Cb->width <= 0 || Cb->height <= 0 ||
+    Cr->width <= 0 || Cr->height <= 0 ||
+    Cb->padded_width < Cb->width ||
+    Cb->padded_height < Cb->height ||
+    Cr->padded_width < Cr->width ||
+    Cr->padded_height < Cr->height)
+    return NULL;
 
     size_t total_pixels = (size_t)width * height;
 
     if (total_pixels > SIZE_MAX / 3)
         return NULL;
 
-    uint8_t *rgb = malloc(total_pixels * 3);
+     uint8_t *rgb = malloc(total_pixels * 3);
 
     if (rgb == NULL)
         return NULL;
